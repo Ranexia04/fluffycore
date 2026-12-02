@@ -28,7 +28,6 @@ import (
 	fluffycore_services_common "github.com/fluffy-bunny/fluffycore/services/common"
 	fluffycore_utils "github.com/fluffy-bunny/fluffycore/utils"
 	uuid "github.com/google/uuid"
-	table "github.com/jedib0t/go-pretty/v6/table"
 	echo "github.com/labstack/echo/v5"
 	async "github.com/reugn/async"
 	zerolog "github.com/rs/zerolog"
@@ -207,11 +206,9 @@ func (s *Runtime) phase3() error {
 	scopedContainer := scope.Container()
 	descriptors := scopedContainer.GetDescriptors()
 
-	t := table.NewWriter()
-	t.SetTitle("Handler Definitions")
-	t.SetOutputMirror(os.Stdout)
-	t.AppendHeader(table.Row{"Verbs", "Path"})
-
+	// One JSON line, not an ASCII table on stdout that log collectors split into a
+	// plain-text entry per row.
+	handlers := zerolog.Arr()
 	for _, descriptor := range descriptors {
 		found := false
 		for _, serviceType := range descriptor.ImplementedInterfaceTypes {
@@ -235,9 +232,11 @@ func (s *Runtime) phase3() error {
 		}
 		path, _ := metaData["path"].(string)
 
-		t.AppendRow([]interface{}{verbBldr.String(), string(path)})
+		handlers.Dict(zerolog.Dict().
+			Str("verbs", verbBldr.String()).
+			Str("path", path))
 	}
-	t.Render()
+	log.Info().Array("handlers", handlers).Msg("Handler definitions")
 	return nil
 }
 func (s *Runtime) finalPhase() error {
@@ -304,10 +303,8 @@ func (s *Runtime) finalPhase() error {
 	}
 	asyncResponse := response
 	err = asyncResponse.Error
-	fmt.Println(asyncResponse.Message)
-	if asyncResponse.Error != nil {
-		fmt.Printf("Error: %v\n", err)
-	}
+	// A failed Start is already logged at error where it happens.
+	log.Info().Msg(asyncResponse.Message)
 	return err
 }
 
