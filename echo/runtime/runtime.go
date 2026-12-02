@@ -28,6 +28,7 @@ import (
 	fluffycore_services_common "github.com/fluffy-bunny/fluffycore/services/common"
 	fluffycore_utils "github.com/fluffy-bunny/fluffycore/utils"
 	uuid "github.com/google/uuid"
+	table "github.com/jedib0t/go-pretty/v6/table"
 	echo "github.com/labstack/echo/v5"
 	async "github.com/reugn/async"
 	zerolog "github.com/rs/zerolog"
@@ -45,6 +46,7 @@ type (
 		configOptions *fluffycore_contracts_runtime.ConfigOptions
 		waitChannel   chan os.Signal
 		cancel        context.CancelFunc
+		prettyLog     bool
 	}
 )
 
@@ -93,6 +95,7 @@ func (s *Runtime) phase1() error {
 			prettyLog = b
 		}
 	}
+	s.prettyLog = prettyLog
 	if prettyLog {
 		log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr})
 	}
@@ -206,8 +209,12 @@ func (s *Runtime) phase3() error {
 	scopedContainer := scope.Container()
 	descriptors := scopedContainer.GetDescriptors()
 
-	// One JSON line, not an ASCII table on stdout that log collectors split into a
-	// plain-text entry per row.
+	// With PRETTY_LOG (local development) the handlers are a readable table on stdout. Otherwise
+	// they are one JSON line, not a table that log collectors split into a plain-text entry per row.
+	t := table.NewWriter()
+	t.SetTitle("Handler Definitions")
+	t.SetOutputMirror(os.Stdout)
+	t.AppendHeader(table.Row{"Verbs", "Path"})
 	handlers := zerolog.Arr()
 	for _, descriptor := range descriptors {
 		found := false
@@ -232,11 +239,16 @@ func (s *Runtime) phase3() error {
 		}
 		path, _ := metaData["path"].(string)
 
+		t.AppendRow([]interface{}{verbBldr.String(), string(path)})
 		handlers.Dict(zerolog.Dict().
 			Str("verbs", verbBldr.String()).
 			Str("path", path))
 	}
-	log.Info().Array("handlers", handlers).Msg("Handler definitions")
+	if s.prettyLog {
+		t.Render()
+	} else {
+		log.Info().Array("handlers", handlers).Msg("Handler definitions")
+	}
 	return nil
 }
 func (s *Runtime) finalPhase() error {
